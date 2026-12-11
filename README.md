@@ -1,141 +1,125 @@
-# Reserva de rentas vitalicias y riesgo de indexación al salario mínimo
+# Rentas vitalicias y el riesgo del salario mínimo
 
-Modelo en Python, con DuckDB, que calcula la reserva matemática de una cartera de rentas vitalicias
-del sistema pensional colombiano y cuantifica el riesgo de que el salario mínimo (SMMLV) crezca más
-que el IPC.
+En Colombia ninguna pensión puede ser menor a un salario mínimo, así que las rentas vitalicias de un
+SMMLV suben cada año con el mínimo y no con el IPC. Este proyecto calcula la reserva de una cartera de
+rentas vitalicias y mide cuánto más hay que reservar si el mínimo sigue creciendo por encima de la
+inflación.
 
-> **Advertencia sobre los datos.** La **cartera de 5.000 pólizas es ILUSTRATIVA** (sintética) y la
-> **tasa técnica del 4 % real también es ilustrativa**. Los datos de entrada sí son reales: la tabla
-> de mortalidad RV08 (Superfinanciera) y el histórico 2004–2026 del SMMLV y del IPC (DANE). Las cifras
-> en pesos describen la cartera de ejemplo, no la de ninguna aseguradora. Lo que se puede llevar a
-> otra cartera es el método y el orden de magnitud de los efectos relativos.
+Ojo con los datos: la cartera de 5.000 pólizas es inventada (sintética) y la tasa técnica del 4 % real
+es un supuesto mío. Lo real es la tabla de mortalidad RV08 y el histórico del SMMLV y del IPC. Los
+montos en pesos son de la cartera de ejemplo; lo que sirve para otra cartera es el método y el tamaño
+relativo de los efectos.
 
-## La pregunta de negocio
+## Pregunta
 
-¿Cuánta reserva adicional necesita una cartera de rentas vitalicias si el salario mínimo sigue
-subiendo por encima de la inflación, y cuánto capital haría falta para cubrir ese riesgo con un
-99,5 % de confianza?
+¿Cuánta reserva adicional necesita la cartera si el SMMLV sigue subiendo más que el IPC, y cuánto
+capital haría falta para cubrir ese riesgo al 99,5 %?
 
-## Contexto colombiano
+## Por qué importa
 
-Ninguna pensión puede ser inferior a un salario mínimo (Constitución, art. 48). Las mesadas por
-encima del mínimo se reajustan cada enero con el IPC del año anterior (Ley 100 de 1993, art. 14),
-mientras que las de un salario mínimo suben con el SMMLV decretado. En los últimos 22 años el SMMLV
-creció, en promedio, 1,9 puntos por encima de la inflación, y en 2026 subió 23 % frente a una
-inflación del 5,1 %. La aseguradora que paga una renta vitalicia de un salario mínimo asume ese
-diferencial durante toda la vida del pensionado y la de su cónyuge. En la industria se le llama
-riesgo de *deslizamiento* del salario mínimo.
+Las mesadas mayores al mínimo se reajustan con el IPC del año anterior (Ley 100, art. 14), pero las
+de un salario mínimo suben con el decreto del SMMLV (Constitución, art. 48). Entre 2004 y 2025 el
+mínimo creció en promedio 1,9 puntos más que la inflación, y en 2026 subió 23 % con una inflación de
+5,1 %. La aseguradora carga con esa diferencia durante toda la vida del pensionado y de su cónyuge.
+En el sector se le llama deslizamiento del salario mínimo.
 
-## Metodología
+## Qué hice
 
-| Paso | Qué hace | Dónde |
-|---|---|---|
-| Mortalidad | Tablas RV08 hombres y mujeres, extraídas de la Resolución 1555 de 2010 y validadas (l(x+1) = l(x) − d(x), q = d/l). Supervivencia mensual con distribución uniforme de muertes (UDD), que reproduce la e°(x) publicada. Choque de longevidad q_x · (1 − s). | `mortality.py` |
-| Rentas | Renta mensual anticipada con 13 mesadas al año (la adicional en diciembre). Vida individual o conjunta con sustitución al 100 % al cónyuge. Probada contra fórmulas cerradas y casos calculados a mano. | `annuities.py` |
-| Cartera | 5.000 pólizas sintéticas con semilla fija: 55 % en exactamente 1 SMMLV, el resto entre 1,01 y 25 SMMLV, y 57 % con cónyuge. | `portfolio.py` |
-| Reserva | Valor presente esperado de las mesadas, descontado a la tasa técnica real. Reserva por póliza en Python; agregados y cortes en SQL. | `reserves.py`, `sql/` |
-| Indexación | En términos reales: las mesadas de 1 SMMLV crecen con el diferencial SMMLV − IPC, y las demás son constantes, salvo que el piso del salario mínimo las alcance (`max(m, S_t)`). | `indexation.py` |
-| Riesgo | AR(1) conjunto del diferencial y la inflación, calibrado por MCO con 2004–2025. 10.000 trayectorias vectorizadas. VaR y TVaR al 99,5 %. | `indexation.py`, `risk.py` |
+- **Mortalidad** (`mortality.py`): tablas RV08 de hombres y mujeres sacadas de la Resolución 1555 de
+  2010, con supervivencia mensual por UDD. Comprobé que reproducen la esperanza de vida publicada.
+- **Rentas** (`annuities.py`): renta mensual anticipada con 13 mesadas, individual o conjunta con
+  sustitución al 100 % al cónyuge. Probadas contra fórmulas cerradas y casos hechos a mano.
+- **Cartera** (`portfolio.py`): 5.000 pólizas con semilla fija; 55 % en exactamente 1 SMMLV, el resto
+  entre 1,01 y 25 SMMLV, y 57 % con cónyuge.
+- **Reserva** (`reserves.py`, `sql/`): valor presente de las mesadas a la tasa técnica real. El cálculo
+  por póliza va en Python y los agregados en SQL sobre DuckDB.
+- **Indexación** (`indexation.py`): en términos reales, las mesadas de 1 SMMLV crecen con el
+  diferencial SMMLV − IPC y las demás quedan constantes hasta que el mínimo las alcanza.
+- **Riesgo** (`indexation.py`, `risk.py`): un AR(1) del diferencial y la inflación calibrado con
+  2004–2025, 10.000 trayectorias y VaR/TVaR al 99,5 %.
 
-Todos los supuestos, con valor, unidad y fuente, están en
-[`config/assumptions.yaml`](config/assumptions.yaml). Las decisiones de diseño están en
-[`docs/decisions.md`](docs/decisions.md).
+Los supuestos, con unidad y fuente, están en [`config/assumptions.yaml`](config/assumptions.yaml), y
+las decisiones que fui tomando en [`docs/decisions.md`](docs/decisions.md).
 
-## Resultados clave
+## Resultados
 
-La reserva base, con el SMMLV creciendo igual que el IPC, es de **2,59 billones de pesos**, unas 177
-veces la masa mensual de mesadas. Las pólizas de 1 SMMLV son el 55 % de la cartera y el 33 % de la
-reserva.
+La reserva base (mínimo creciendo igual que el IPC) da 2,59 billones de pesos, unas 177 veces la
+nómina mensual. Las pólizas de 1 SMMLV son el 55 % de la cartera y el 33 % de la reserva.
 
-**1. Cada punto de diferencial cuesta cerca de 4 % de reserva, y el costo se acelera.** Con el
-diferencial promedio de 2004–2025 (+1,88 pp), la reserva necesaria es 7,9 % mayor que la base: 204
-mil millones de pesos más. Del aumento, el 95 % lo explican las pólizas que hoy están en el mínimo.
-El resto viene de mesadas algo superiores al mínimo que el SMMLV termina alcanzando (el piso).
+### Cada punto de diferencial cuesta cerca de 4 % de reserva
+
+Con el diferencial promedio de 2004–2025 (+1,88 pp) la reserva sube 7,9 %, unos 204 mil millones.
+El 95 % de ese aumento viene de las pólizas que hoy están en el mínimo; el resto, de mesadas un poco
+mayores que el mínimo termina alcanzando.
 
 ![Escenarios determinísticos](reports/figures/indexacion_determinista.png)
 
-**2. La reserva base es insuficiente en todas las trayectorias simuladas.** Con el AR(1) calibrado,
-la insuficiencia esperada es del 10,1 % de la reserva base, el VaR al 99,5 % del 17,5 % y el TVaR
-del 18,5 %. La medida tipo capital (VaR − media) es del **7,4 %**, unos 192 mil millones de pesos.
-Si el diferencial arranca en el +17,9 pp de 2026, la media sube al 16,6 % y el VaR al 25,8 %.
+### La reserva base se queda corta en todas las simulaciones
+
+Con el AR(1), la insuficiencia esperada es 10,1 % de la reserva base, el VaR al 99,5 % es 17,5 % y el
+TVaR 18,5 %. El capital (VaR menos la media) sale en 7,4 %, unos 192 mil millones. Si el diferencial
+arranca en el +17,9 pp de 2026, la media sube a 16,6 % y el VaR a 25,8 %.
 
 ![Distribución de la insuficiencia](reports/figures/insuficiencia_montecarlo.png)
 
-**3. 2026 no cabe en el modelo histórico.** Con 2026 en la muestra, la estimación del AR(1) da una
-persistencia mayor que 1 (explosiva). Un solo año cambia la naturaleza del riesgo, así que se trata
-como escenario de estrés y no como parte de la calibración.
+### 2026 rompe el modelo histórico
+
+Si se incluye 2026 en la calibración, el AR(1) sale explosivo (persistencia mayor que 1). Por eso lo
+dejé fuera y lo uso como escenario de estrés.
 
 ![Diferencial histórico y simulado](reports/figures/diferencial_trayectorias.png)
 
-**4. La tasa técnica pesa más, pero la indexación es el riesgo que no se puede calzar.** Mover la
-tasa ±100 pb cambia la reserva entre −9,0 % y +10,6 %. La longevidad (−20 % en q_x) la sube 5,6 %,
-y un punto de diferencial, 3,8 %. La tasa se puede gestionar con los activos; para el diferencial
-no hay un instrumento de mercado que lo cubra.
+### La tasa técnica mueve más, pero la indexación no se puede cubrir
+
+±100 pb de tasa cambian la reserva entre −9,0 % y +10,6 %; un choque de longevidad de −20 % en q_x la
+sube 5,6 %, y un punto de diferencial, 3,8 %. El riesgo de tasa se maneja con los activos; para el
+diferencial no hay un instrumento en el mercado.
 
 ![Sensibilidades](reports/figures/tornado_sensibilidades.png)
 
-Las tablas completas están en [`reports/tables/`](reports/tables/), y un recorrido ejecutable en
+Las tablas están en [`reports/tables/`](reports/tables/) y hay un resumen ejecutable en
 [`notebooks/01_resumen.ipynb`](notebooks/01_resumen.ipynb).
 
 ## Limitaciones
 
-- **Cartera ilustrativa.** Los resultados en pesos dependen de la mezcla de edades, sexos y mesadas
-  supuesta. Con una cartera real, el peso de las pólizas de mínimo es el dato que más cambia la
-  conclusión.
-- **Tasa técnica ilustrativa (4 % real).** No se verificó la tasa vigente de la Superfinanciera. El
-  modelo no reproduce el cálculo regulatorio de la reserva, y la medida de capital, inspirada en
-  Solvencia II, no es el requerimiento colombiano.
-- **Mortalidad estática.** La RV08 no proyecta mejoras futuras de la mortalidad. El choque de
-  longevidad lo aproxima.
-- **Beneficiarios simplificados.** Solo se modela el cónyuge, con vida independiente y sustitución
-  vitalicia. No se incluyen hijos ni la pensión temporal del cónyuge menor de 30 años.
-- **Modelo del diferencial.** Es un AR(1) con 22 observaciones e innovaciones normales, sin
-  incertidumbre de parámetros ni cambios de régimen, así que la cola está subestimada. El piso de
-  0 pp es una simplificación.
-- **Fuentes.** El SMMLV viene de una fuente secundaria (Actualícese), porque el servidor del Banco de
-  la República no estaba disponible. El valor de 2026 es transitorio (Decreto 0159 de 2026).
-- **Fuera del alcance.** No se modelan los activos, el riesgo de tasa (ALM), los gastos ni los
-  mecanismos estatales de cobertura del deslizamiento.
+- La cartera es sintética. Con datos reales, lo que más cambia la conclusión es qué parte de la
+  cartera está en el mínimo.
+- La tasa técnica de 4 % no es la vigente de la Superfinanciera. Esto no replica la reserva
+  regulatoria, y la medida de capital sigue la idea de Solvencia II, no la norma colombiana.
+- La RV08 es estática: no proyecta mejoras de mortalidad. El choque de longevidad lo aproxima.
+- Solo modelo al cónyuge, con vida independiente. No incluyo hijos ni la pensión temporal del
+  cónyuge menor de 30 años.
+- El AR(1) usa 22 datos, innovaciones normales y parámetros fijos, así que probablemente subestima la
+  cola. El piso de 0 pp en el diferencial es una simplificación.
+- El SMMLV lo tomé de Actualícese, que compila los decretos, porque el servidor del Banco de la
+  República estaba caído. El valor de 2026 es transitorio (Decreto 0159 de 2026).
+- No entran activos, ALM, gastos ni los mecanismos del Estado para cubrir el deslizamiento.
 
-## Cómo reproducirlo
+## Cómo correrlo
 
-Requiere Python 3.11 o superior.
+Python 3.11 o superior.
 
 ```bash
-make setup     # entorno virtual e instalación (incluye extras de datos y notebook)
-make data      # opcional: reconstruye los CSV de data/raw desde los originales archivados
-make test      # pytest (más de 200 pruebas)
-make run       # crea data/processed/rentas.duckdb e imprime todos los resultados
-make report    # regenera reports/figures/*.png y reports/tables/*.csv
-make notebook  # ejecuta notebooks/01_resumen.ipynb
+make setup     # entorno e instalación
+make data      # opcional: reconstruye data/raw desde los originales archivados
+make test      # pytest
+make run       # crea data/processed/rentas.duckdb e imprime los resultados
+make report    # regenera figuras y tablas
+make notebook  # ejecuta el notebook
 ```
 
-Toda la corrida tarda unos segundos. El Monte Carlo de 10.000 trayectorias usa una valoración lineal
-por tramos (`IndexedValuation`) y no recorre trayectoria por póliza.
+Corre en segundos. DuckDB está fijado en `<2` porque las versiones 2.x necesitan AVX y mi equipo no
+lo tiene.
 
-> DuckDB está fijado en `<2` porque las ruedas 2.x exigen AVX (ver `docs/decisions.md`).
+## Datos
 
-## Datos y fuentes
-
-| Dato | Estado | Fuente |
+| Dato | Tipo | Fuente |
 |---|---|---|
-| Tabla de mortalidad RV08 | **Real** | Superfinanciera, Resolución 1555 de 2010 |
-| Inflación IPC dic–dic 2003–2025 | **Real** | DANE, anexos del IPC |
-| SMMLV 1990–2026 | **Real**, fuente secundaria | Actualícese (compila los decretos) |
-| Cartera de pólizas | **ILUSTRATIVA** | Generada con `rentas.portfolio` |
-| Tasa técnica real 4 % | **Ilustrativa** | Supuesto propio |
-| Parámetros del AR(1) | Calibrados con los datos reales | `rentas.indexation.calibrate` |
+| Mortalidad RV08 | Real | Superfinanciera, Resolución 1555 de 2010 |
+| IPC dic–dic 2003–2025 | Real | DANE |
+| SMMLV 1990–2026 | Real (fuente secundaria) | Actualícese, a partir de los decretos |
+| Cartera de pólizas | Sintética | `rentas.portfolio` |
+| Tasa técnica 4 % real | Supuesto | — |
+| Parámetros del AR(1) | Calibrados | `rentas.indexation.calibrate` |
 
-El detalle de URL y fechas de descarga está en [`data/raw/SOURCES.md`](data/raw/SOURCES.md).
-
-## Estructura
-
-```
-config/assumptions.yaml   supuestos (valor, unidad, fuente)
-data/raw/                 datos de entrada y originales en source/
-sql/                      esquema y consultas DuckDB
-src/rentas/               mortality, annuities, portfolio, reserves, indexation, risk, db, plots
-tests/                    pruebas (fórmulas cerradas, casos a mano, consistencia Python vs SQL)
-reports/                  figuras y tablas generadas
-docs/                     memo para comité de riesgos y registro de decisiones
-```
+URLs y fechas de descarga en [`data/raw/SOURCES.md`](data/raw/SOURCES.md).
